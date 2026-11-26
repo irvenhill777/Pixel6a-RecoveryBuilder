@@ -55,9 +55,21 @@ on:
 
 jobs:
   build:
-    name: Build Neon-Blue SHRP (${{ github.event.inputs.DEVICE_NAME }})
+    name: Build Neon-Blue SHRP
     runs-on: ubuntu-22.04
     timeout-minutes: 240
+    env:
+      MANIFEST_REPO: ${{ inputs.MANIFEST_REPO }}
+      MANIFEST_BRANCH: ${{ inputs.MANIFEST_BRANCH }}
+      DEVICE_TREE_REPO: ${{ inputs.DEVICE_TREE_REPO }}
+      DEVICE_TREE_BRANCH: ${{ inputs.DEVICE_TREE_BRANCH }}
+      DEVICE_PATH: ${{ inputs.DEVICE_PATH }}
+      DEVICE_NAME: ${{ inputs.DEVICE_NAME }}
+      LUNCH_TARGET: ${{ inputs.LUNCH_TARGET }}
+      BUILD_TARGET: ${{ inputs.BUILD_TARGET }}
+      MAINTAINER_NAME: ${{ inputs.MAINTAINER_NAME }}
+      PRIMARY_GLOW_HEX: ${{ inputs.PRIMARY_GLOW_HEX }}
+      SECONDARY_GLOW_HEX: ${{ inputs.SECONDARY_GLOW_HEX }}
 
     steps:
       - name: Maximize Build Disk Space
@@ -82,23 +94,28 @@ jobs:
         run: |
           mkdir -p ~/shrp
           cd ~/shrp
-          MANIFEST_FULL_URL="https://github.com{{ github.event.inputs.MANIFEST_REPO }}.git"
-          echo "Initializing manifest from: $MANIFEST_FULL_URL (branch: ${{ github.event.inputs.MANIFEST_BRANCH }})"
-          repo init -u "$MANIFEST_FULL_URL" -b "${{ github.event.inputs.MANIFEST_BRANCH }}" --depth=1
+          REPO_SLUG="${MANIFEST_REPO:-SHRP-Reborn/manifest}"
+          REPO_BRANCH="${MANIFEST_BRANCH:-shrp-12.1}"
+          MANIFEST_FULL_URL="https://github.com{REPO_SLUG}.git"
+          echo "Initializing manifest from: $MANIFEST_FULL_URL (branch: $REPO_BRANCH)"
+          repo init -u "$MANIFEST_FULL_URL" -b "$REPO_BRANCH" --depth=1
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
       - name: Generate Custom Glowing Blue & Black Splash Boot Logo
         run: |
           mkdir -p ~/custom_theme
           cd ~/custom_theme
+          P_HEX="${PRIMARY_GLOW_HEX:-#00E5FF}"
+          S_HEX="${SECONDARY_GLOW_HEX:-#0077FF}"
+          MAINT="${MAINTAINER_NAME:-irvenhill777}"
 
           convert -size 1080x2400 xc:"#000000" \
             \( -size 820x820 xc:none \
-               -stroke "${{ github.event.inputs.SECONDARY_GLOW_HEX }}" -strokewidth 16 -fill none \
+               -stroke "$S_HEX" -strokewidth 16 -fill none \
                -draw "circle 410,410 410,60" \
                -blur 0x26 \) -gravity center -geometry +0-180 -composite \
             \( -size 820x820 xc:none \
-               -stroke "${{ github.event.inputs.PRIMARY_GLOW_HEX }}" -strokewidth 6 -fill none \
+               -stroke "$P_HEX" -strokewidth 6 -fill none \
                -draw "circle 410,410 410,60" \
                -blur 0x7 \) -gravity center -geometry +0-180 -composite \
             \( -size 820x820 xc:none \
@@ -106,23 +123,23 @@ jobs:
                -draw "circle 410,410 410,60" \) -gravity center -geometry +0-180 -composite \
             \( -size 900x300 xc:none -gravity center \
                -font DejaVu-Sans-Bold -pointsize 112 \
-               -fill "${{ github.event.inputs.SECONDARY_GLOW_HEX }}" -annotate +0+0 "SHRP" \
+               -fill "$S_HEX" -annotate +0+0 "SHRP" \
                -blur 0x20 \) -gravity center -geometry +0-195 -composite \
             \( -size 900x300 xc:none -gravity center \
                -font DejaVu-Sans-Bold -pointsize 112 \
-               -fill "${{ github.event.inputs.PRIMARY_GLOW_HEX }}" -annotate +0+0 "SHRP" \
+               -fill "$P_HEX" -annotate +0+0 "SHRP" \
                -blur 0x5 \) -gravity center -geometry +0-195 -composite \
             \( -size 900x300 xc:none -gravity center \
                -font DejaVu-Sans-Bold -pointsize 112 \
                -fill "#E0FBFF" -annotate +0+0 "SHRP" \) -gravity center -geometry +0-195 -composite \
             \( -size 900x120 xc:none -gravity center \
                -font DejaVu-Sans-Bold -pointsize 32 \
-               -fill "${{ github.event.inputs.PRIMARY_GLOW_HEX }}" \
+               -fill "$P_HEX" \
                -annotate +0+0 "SKYHAWK RECOVERY  |  PIXEL UNIVERSAL" \) -gravity center -geometry +0-95 -composite \
             \( -size 900x100 xc:none -gravity center \
                -font DejaVu-Sans -pointsize 26 \
                -fill "#4DD0E1" \
-               -annotate +0+0 "MAINTAINER: ${{ github.event.inputs.MAINTAINER_NAME }}" \) -gravity center -geometry +0+420 -composite \
+               -annotate +0+0 "MAINTAINER: $MAINT" \) -gravity center -geometry +0+420 -composite \
             splash_neon_blue.png
 
           ls -lh ~/custom_theme/splash_neon_blue.png
@@ -218,13 +235,4 @@ jobs:
           '
 
           ls -lh ~/rescue_zips/*.zip
-
-      - name: Clone & Patch Universal Pixel Device Tree + Apply Neon Blue Theme
-        run: |
-          cd ~/shrp
-          DEVICE_DIR="${{ github.event.inputs.DEVICE_PATH }}"
-          DT_FULL_URL="https://github.com{{ github.event.inputs.DEVICE_TREE_REPO }}.git"
-          echo "Cloning device tree from: $DT_FULL_URL (branch: ${{ github.event.inputs.DEVICE_TREE_BRANCH }})"
-          rm -rf "$DEVICE_DIR"
-          git clone "$DT_FULL_URL" -b "${{ github.event.inputs.DEVICE_TREE_BRANCH }}" "$DEVICE_DIR"
 
