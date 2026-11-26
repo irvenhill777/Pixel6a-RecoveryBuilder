@@ -3,22 +3,18 @@ name: Build Universal Pixel SHRP (Neon Blue Theme + Splash + Rescue Zips)
 on:
   workflow_dispatch:
     inputs:
-      MANIFEST_URL:
-        description: 'SHRP Manifest Repository URL'
+      MANIFEST_REPO:
+        description: 'SHRP Manifest Repo (org/repo)'
         required: true
-        default: 'https://github.com'
+        default: 'SHRP-Reborn/manifest'
       MANIFEST_BRANCH:
         description: 'SHRP Manifest Branch'
         required: true
         default: 'shrp-12.1'
-        type: choice
-        options:
-          - shrp-12.1
-          - shrp-14
-      DEVICE_TREE:
-        description: 'Universal Pixel Device Tree URL'
+      DEVICE_TREE_REPO:
+        description: 'Universal Pixel Device Tree Repo (org/repo)'
         required: true
-        default: 'https://github.com'
+        default: 'leegarchat/twrp_device_google_pixels'
       DEVICE_TREE_BRANCH:
         description: 'Device Tree Branch'
         required: true
@@ -31,22 +27,10 @@ on:
         description: 'Product Device Name'
         required: true
         default: 'pixels'
-      MAKEFILE_NAME:
-        description: 'Product Makefile Name (without .mk)'
+      LUNCH_TARGET:
+        description: 'Lunch Target (e.g. twrp_pixels-eng)'
         required: true
-        default: 'shrp_pixels'
-      RELEASE_TAG:
-        description: 'Lunch Release Tag (blank for 12.1, ap2a/bp2a for 14+)'
-        required: false
-        default: ''
-      BUILD_TYPE:
-        description: 'Lunch Build Variant'
-        required: true
-        default: 'eng'
-        type: choice
-        options:
-          - eng
-          - userdebug
+        default: 'twrp_pixels-eng'
       BUILD_TARGET:
         description: 'Make Target (vendorbootimage for Tensor Pixels)'
         required: true
@@ -98,7 +82,9 @@ jobs:
         run: |
           mkdir -p ~/shrp
           cd ~/shrp
-          repo init -u "${{ github.event.inputs.MANIFEST_URL }}" -b "${{ github.event.inputs.MANIFEST_BRANCH }}" --depth=1
+          MANIFEST_FULL_URL="https://github.com{{ github.event.inputs.MANIFEST_REPO }}.git"
+          echo "Initializing manifest from: $MANIFEST_FULL_URL (branch: ${{ github.event.inputs.MANIFEST_BRANCH }})"
+          repo init -u "$MANIFEST_FULL_URL" -b "${{ github.event.inputs.MANIFEST_BRANCH }}" --depth=1
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
       - name: Generate Custom Glowing Blue & Black Splash Boot Logo
@@ -237,6 +223,8 @@ jobs:
         run: |
           cd ~/shrp
           DEVICE_DIR="${{ github.event.inputs.DEVICE_PATH }}"
+          DT_FULL_URL="https://github.com{{ github.event.inputs.DEVICE_TREE_REPO }}.git"
+          echo "Cloning device tree from: $DT_FULL_URL (branch: ${{ github.event.inputs.DEVICE_TREE_BRANCH }})"
           rm -rf "$DEVICE_DIR"
-          git clone "${{ github.event.inputs.DEVICE_TREE }}" -b "${{ github.event.inputs.DEVICE_TREE_BRANCH }}" "$DEVICE_DIR"
+          git clone "$DT_FULL_URL" -b "${{ github.event.inputs.DEVICE_TREE_BRANCH }}" "$DEVICE_DIR"
 
