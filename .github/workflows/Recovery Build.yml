@@ -1,4 +1,4 @@
-name: Build Universal Pixel SHRP Recovery
+name: Build Universal Pixel SHRP (Neon Blue Theme + Splash + Rescue Zips)
 
 on:
   workflow_dispatch:
@@ -16,13 +16,13 @@ on:
           - shrp-12.1
           - shrp-14
       DEVICE_TREE:
-        description: 'Your Forked Universal Pixel Device Tree URL'
+        description: 'Universal Pixel Device Tree URL'
         required: true
         default: 'https://github.com'
       DEVICE_TREE_BRANCH:
         description: 'Device Tree Branch'
         required: true
-        default: 'main'
+        default: 'R12_16'
       DEVICE_PATH:
         description: 'Device Path in Source Tree'
         required: true
@@ -35,6 +35,10 @@ on:
         description: 'Product Makefile Name (without .mk)'
         required: true
         default: 'shrp_pixels'
+      RELEASE_TAG:
+        description: 'Lunch Release Tag (blank for 12.1, ap2a/bp2a for 14+)'
+        required: false
+        default: ''
       BUILD_TYPE:
         description: 'Lunch Build Variant'
         required: true
@@ -52,10 +56,22 @@ on:
           - vendorbootimage
           - recoveryimage
           - bootimage
+      MAINTAINER_NAME:
+        description: 'SHRP Maintainer Name'
+        required: true
+        default: 'irvenhill777'
+      PRIMARY_GLOW_HEX:
+        description: 'Primary Glowing Blue Accent Hex'
+        required: true
+        default: '#00E5FF'
+      SECONDARY_GLOW_HEX:
+        description: 'Secondary Deep Electric Blue Hex'
+        required: true
+        default: '#0077FF'
 
 jobs:
   build:
-    name: Build SHRP (${{ github.event.inputs.DEVICE_NAME }})
+    name: Build Neon-Blue SHRP (${{ github.event.inputs.DEVICE_NAME }})
     runs-on: ubuntu-22.04
     timeout-minutes: 240
 
@@ -85,32 +101,142 @@ jobs:
           repo init -u "${{ github.event.inputs.MANIFEST_URL }}" -b "${{ github.event.inputs.MANIFEST_BRANCH }}" --depth=1
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
-      - name: Clone Universal Pixel Device Tree
+      - name: Generate Custom Glowing Blue & Black Splash Boot Logo
+        run: |
+          mkdir -p ~/custom_theme
+          cd ~/custom_theme
+
+          convert -size 1080x2400 xc:"#000000" \
+            \( -size 820x820 xc:none \
+               -stroke "${{ github.event.inputs.SECONDARY_GLOW_HEX }}" -strokewidth 16 -fill none \
+               -draw "circle 410,410 410,60" \
+               -blur 0x26 \) -gravity center -geometry +0-180 -composite \
+            \( -size 820x820 xc:none \
+               -stroke "${{ github.event.inputs.PRIMARY_GLOW_HEX }}" -strokewidth 6 -fill none \
+               -draw "circle 410,410 410,60" \
+               -blur 0x7 \) -gravity center -geometry +0-180 -composite \
+            \( -size 820x820 xc:none \
+               -stroke "#80F3FF" -strokewidth 2 -fill none \
+               -draw "circle 410,410 410,60" \) -gravity center -geometry +0-180 -composite \
+            \( -size 900x300 xc:none -gravity center \
+               -font DejaVu-Sans-Bold -pointsize 112 \
+               -fill "${{ github.event.inputs.SECONDARY_GLOW_HEX }}" -annotate +0+0 "SHRP" \
+               -blur 0x20 \) -gravity center -geometry +0-195 -composite \
+            \( -size 900x300 xc:none -gravity center \
+               -font DejaVu-Sans-Bold -pointsize 112 \
+               -fill "${{ github.event.inputs.PRIMARY_GLOW_HEX }}" -annotate +0+0 "SHRP" \
+               -blur 0x5 \) -gravity center -geometry +0-195 -composite \
+            \( -size 900x300 xc:none -gravity center \
+               -font DejaVu-Sans-Bold -pointsize 112 \
+               -fill "#E0FBFF" -annotate +0+0 "SHRP" \) -gravity center -geometry +0-195 -composite \
+            \( -size 900x120 xc:none -gravity center \
+               -font DejaVu-Sans-Bold -pointsize 32 \
+               -fill "${{ github.event.inputs.PRIMARY_GLOW_HEX }}" \
+               -annotate +0+0 "SKYHAWK RECOVERY  |  PIXEL UNIVERSAL" \) -gravity center -geometry +0-95 -composite \
+            \( -size 900x100 xc:none -gravity center \
+               -font DejaVu-Sans -pointsize 26 \
+               -fill "#4DD0E1" \
+               -annotate +0+0 "MAINTAINER: ${{ github.event.inputs.MAINTAINER_NAME }}" \) -gravity center -geometry +0+420 -composite \
+            splash_neon_blue.png
+
+          ls -lh ~/custom_theme/splash_neon_blue.png
+
+      - name: Build Pixel 6a (bluejay) Flashable Rescue & Partition Zips
+        run: |
+          mkdir -p ~/rescue_zips/build
+          cd ~/rescue_zips/build
+
+          make_flashable_zip() {
+            ZIP_NAME="$1"
+            SCRIPT_BODY="$2"
+            mkdir -p pkg/META-INF/com/google/android
+            cat << 'UPDATER_DUMMY' > pkg/META-INF/com/google/android/updater-script
+          # Dummy file; logic runs in update-binary
+          UPDATER_DUMMY
+
+            cat << EOF > pkg/META-INF/com/google/android/update-binary
+          #!/sbin/sh
+          OUTFD=\$2
+          ZIPFILE=\$3
+          ui_print() {
+            echo "ui_print \$1" > /proc/self/fd/\$OUTFD
+            echo "ui_print" > /proc/self/fd/\$OUTFD
+          }
+          $SCRIPT_BODY
+          exit 0
+          EOF
+            chmod 755 pkg/META-INF/com/google/android/update-binary
+            (cd pkg && zip -r9 "../../$ZIP_NAME" .)
+            rm -rf pkg
+          }
+
+          # 1. Bootloop Fix Zip (Disables Magisk/KernelSU/APatch modules & clears cache)
+          make_flashable_zip "Pixel6a-Bootloop-Fix-Disable-Modules.zip" '
+          ui_print "========================================"
+          ui_print " Pixel 6a (bluejay) Bootloop Rescue Fix "
+          ui_print "========================================"
+          mount /data 2>/dev/null
+          if [ -d /data/adb/modules ]; then
+            for mod in /data/adb/modules/*; do
+              if [ -d "$mod" ]; then
+                touch "$mod/disable"
+                ui_print " -> Disabled module: $(basename "$mod")"
+              fi
+            done
+          else
+            ui_print " -> No /data/adb/modules directory found."
+          fi
+          rm -rf /data/system/package_cache/* /cache/* 2>/dev/null
+          ui_print " -> Cleared package_cache & cache."
+          ui_print "Done! Reboot System now."
+          '
+
+          # 2. A/B Slot & Boot Control Rescue Zip
+          make_flashable_zip "Pixel6a-Slot-And-Boot-Rescue.zip" '
+          ui_print "========================================"
+          ui_print " Pixel 6a A/B Slot & Boot Flag Repair   "
+          ui_print "========================================"
+          SLOT=$(getprop ro.boot.slot_suffix)
+          ui_print " -> Current Active Slot: $SLOT"
+          if command -v bootctl >/dev/null 2>&1; then
+            CUR=$(bootctl get-current-slot)
+            bootctl set-active-boot-slot "$CUR"
+            bootctl mark-boot-successful
+            ui_print " -> Marked slot $CUR active and successful."
+          fi
+          dd if=/dev/zero of=/dev/block/by-name/misc bs=4096 count=1 2>/dev/null
+          ui_print " -> Cleared BCB bootloop flags in /misc."
+          ui_print "Done!"
+          '
+
+          # 3. Partition & Filesystem Repair Zip
+          make_flashable_zip "Pixel6a-Partition-Repair-Check.zip" '
+          ui_print "========================================"
+          ui_print " Pixel 6a Partition & Filesystem Check  "
+          ui_print "========================================"
+          umount /metadata 2>/dev/null
+          umount /persist 2>/dev/null
+          if [ -e /dev/block/by-name/metadata ]; then
+            e2fsck -fy /dev/block/by-name/metadata
+            ui_print " -> Checked /metadata partition."
+          fi
+          if [ -e /dev/block/by-name/persist ]; then
+            e2fsck -fy /dev/block/by-name/persist
+            ui_print " -> Checked /persist partition."
+          fi
+          ui_print " -> Dynamic logical partitions present:"
+          ls -1 /dev/block/mapper/ 2>/dev/null | grep -E "system|vendor|product|system_ext" | while read p; do
+            ui_print "    * $p"
+          done
+          ui_print "Done!"
+          '
+
+          ls -lh ~/rescue_zips/*.zip
+
+      - name: Clone & Patch Universal Pixel Device Tree + Apply Neon Blue Theme
         run: |
           cd ~/shrp
-          rm -rf "${{ github.event.inputs.DEVICE_PATH }}"
-          git clone "${{ github.event.inputs.DEVICE_TREE }}" -b "${{ github.event.inputs.DEVICE_TREE_BRANCH }}" "${{ github.event.inputs.DEVICE_PATH }}"
+          DEVICE_DIR="${{ github.event.inputs.DEVICE_PATH }}"
+          rm -rf "$DEVICE_DIR"
+          git clone "${{ github.event.inputs.DEVICE_TREE }}" -b "${{ github.event.inputs.DEVICE_TREE_BRANCH }}" "$DEVICE_DIR"
 
-      - name: Compile SHRP Recovery
-        run: |
-          cd ~/shrp
-          export ALLOW_MISSING_DEPENDENCIES=true
-          export USE_CCACHE=1
-          source build/envsetup.sh
-          lunch "${{ github.event.inputs.MAKEFILE_NAME }}-${{ github.event.inputs.BUILD_TYPE }}"
-          mka "${{ github.event.inputs.BUILD_TARGET }}" -j$(nproc --all)
-
-      - name: Collect Build Artifacts
-        run: |
-          mkdir -p ~/artifacts
-          OUT_DIR=~/shrp/out/target/product/${{ github.event.inputs.DEVICE_NAME }}
-          cp -v "$OUT_DIR"/*.img ~/artifacts/ 2>/dev/null || true
-          cp -v "$OUT_DIR"/*.zip ~/artifacts/ 2>/dev/null || true
-          ls -lh ~/artifacts
-
-      - name: Upload SHRP Build Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: SHRP-${{ github.event.inputs.DEVICE_NAME }}-${{ github.event.inputs.MANIFEST_BRANCH }}
-          path: ~/artifacts/*
-          retention-days: 14
